@@ -12,6 +12,8 @@ A Discord bot that posts a message when a watched [Arma Reforger Workshop](https
 
 Each notification has the mod title, thumbnail, the version change (`1.2.0 → 1.3.0`), the game version it was built for, its size (and how much it changed), and the changelog the author wrote for the new version.
 
+Follow this link https://discord.com/oauth2/authorize?client_id=1582716756659675208 to install the bot on your server directly.
+
 ## Commands
 
 All commands need the *Manage Server* permission by default (adjustable in Server Settings → Integrations).
