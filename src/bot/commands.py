@@ -124,6 +124,26 @@ def build_status_embed(
     return embed
 
 
+# View Channel + Send Messages + Embed Links
+INVITE_PERMISSIONS = discord.Permissions(view_channel=True, send_messages=True, embed_links=True)
+
+
+def invite_url(client_id: int) -> str:
+    return discord.utils.oauth_url(
+        client_id, permissions=INVITE_PERMISSIONS, scopes=("bot", "applications.commands")
+    )
+
+
+def not_a_member_message(client_id: int) -> str:
+    """Commands can be installed without the bot joining the server (an invite with only the
+    applications.commands scope). The bot then knows nothing about the server's channels."""
+    return (
+        "I am not a member of this server, so I can't see its channels or post updates. "
+        "The invite link probably only had the `applications.commands` scope. "
+        f"Invite me again with this link, which adds the `bot` scope:\n<{invite_url(client_id)}>"
+    )
+
+
 def _list_name(filename: str) -> str:
     return Path(filename).stem[:100] or "mod list"
 
@@ -139,6 +159,27 @@ class WatchGroup(app_commands.Group):
         self.store = store
         self.session = session
         self.poller = poller
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        # Runs before the arguments are converted, so a channel option can't fail first.
+        if interaction.client.get_guild(interaction.guild_id) is None:
+            await interaction.response.send_message(
+                not_a_member_message(interaction.client.application_id), ephemeral=True
+            )
+            return False
+        return True
+
+    async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        if isinstance(error, app_commands.TransformerError) and error.type == discord.AppCommandOptionType.channel:
+            text = "I can't see that channel. Check that I have *View Channel* there, then try again."
+        elif isinstance(error, app_commands.CheckFailure):
+            return  # interaction_check already answered
+        else:
+            text = "Something went wrong, the error is in the bot's log."
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
 
     @app_commands.command(description="Start watching a Reforger Workshop mod (link or ID)")
     @app_commands.describe(mod="Workshop link or 16-digit mod ID", dependencies="Also watch the mod's dependencies (default: yes)")

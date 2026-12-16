@@ -1,6 +1,7 @@
 import asyncio
 
 import discord
+from discord import app_commands
 
 from bot import workshop
 from bot.commands import build_status_embed, channel_health, permission_hint, ping_hint, unpingable_roles
@@ -155,3 +156,52 @@ def test_ping_hint_stays_short_with_many_long_role_names():
     hint = ping_hint(roles)
     assert "and 17 more" in hint and roles[4] in hint and roles[5] not in hint
     assert len(hint) + 500 + 60 < 2000  # with the echoed message, the reply fits one Discord message
+
+
+class FakeResponse:
+    def __init__(self, done=False):
+        self.sent = []
+        self.done = done
+
+    def is_done(self):
+        return self.done
+
+    async def send_message(self, content, **kwargs):
+        self.sent.append(content)
+
+
+class FakeInteraction:
+    def __init__(self, guilds, guild_id=10):
+        self.guild_id = guild_id
+        self.response = FakeResponse()
+        self.client = type("Client", (), {"application_id": 123, "get_guild": lambda _, gid: guilds.get(gid)})()
+
+
+def test_commands_explain_a_missing_bot_scope():
+    from bot.commands import WatchGroup
+
+    group = WatchGroup(None, None, None)
+    outside = FakeInteraction({})
+    assert asyncio.run(group.interaction_check(outside)) is False
+    assert "not a member of this server" in outside.response.sent[0]
+    assert "scope=bot+applications.commands" in outside.response.sent[0]
+    assert "permissions=19456" in outside.response.sent[0]
+
+    inside = FakeInteraction({10: object()})
+    assert asyncio.run(group.interaction_check(inside)) is True
+    assert inside.response.sent == []
+
+
+def test_unresolvable_channel_gets_a_reply():
+    from bot.commands import WatchGroup
+
+    group = WatchGroup(None, None, None)
+    interaction = FakeInteraction({10: object()})
+    transformer = app_commands.transformers.BaseChannelTransformer(discord.TextChannel)
+    error = app_commands.TransformerError("mod-updates", discord.AppCommandOptionType.channel, transformer)
+    asyncio.run(group.on_error(interaction, error))
+    assert "can't see that channel" in interaction.response.sent[0]
+
+    quiet = FakeInteraction({10: object()})
+    asyncio.run(group.on_error(quiet, app_commands.CheckFailure("answered")))
+    assert quiet.response.sent == []

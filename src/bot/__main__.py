@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 
 from . import REPO_URL
-from .commands import WatchGroup
+from .commands import WatchGroup, invite_url
 from .config import Config
 from .poller import Poller
 from .store import Store
@@ -13,12 +13,20 @@ from .store import Store
 log = logging.getLogger("bot")
 
 
+class Tree(app_commands.CommandTree):
+    async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        # A failed check was answered by the check itself; everything else is a bug worth a traceback.
+        if isinstance(error, app_commands.CheckFailure):
+            return
+        await super().on_error(interaction, error)
+
+
 class WatchBot(discord.Client):
     def __init__(self, config: Config):
         # Messages carry Workshop-controlled titles; nothing pings unless a send allows it explicitly.
         super().__init__(intents=discord.Intents.default(), allowed_mentions=discord.AllowedMentions.none())
         self.config = config
-        self.tree = app_commands.CommandTree(self)
+        self.tree = Tree(self)
         self.store: Store | None = None
         self.session: aiohttp.ClientSession | None = None
         self.poller: Poller | None = None
@@ -40,6 +48,14 @@ class WatchBot(discord.Client):
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s, in %d guilds", self.user, len(self.guilds))
+        if not self.guilds:
+            log.info("Not in any server yet. Invite link: %s", invite_url(self.application_id))
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        log.info("Joined guild %s (%s)", guild.name, guild.id)
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        log.info("Left guild %s (%s)", guild.name, guild.id)
 
     async def close(self) -> None:
         if self.poller:
