@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/avatar.png" alt="Reforger Workshop Watcher icon" width="128">
+  <img src="assets/logo.png" alt="Reforger Workshop Watcher logo">
 </p>
 
 # reforger-workshop-watcher
