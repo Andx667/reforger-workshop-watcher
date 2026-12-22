@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 import discord
 
@@ -238,6 +239,24 @@ def test_update_watches_new_dependencies(tmp_path, monkeypatch):
         await poller.run_once()
         assert pages == []
         assert len(channel.sent) == 3
+        await store.close()
+
+    asyncio.run(scenario())
+
+
+def test_logs_a_summary_of_every_poll(tmp_path, monkeypatch, caplog):
+    async def scenario():
+        state = {"details": details(MOD, "1.1.0")}
+        serve(monkeypatch, state)
+        store, poller = await setup(tmp_path, {99: FakeChannel()})
+        with caplog.at_level(logging.INFO, logger="bot.poller"):
+            await poller.run_once()
+            await poller.run_once()
+        summaries = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Checked ")]
+        assert summaries == [
+            "Checked 1 mod(s): 1 with a new version, 0 unreadable, 0 missing on the Workshop",
+            "Checked 1 mod(s): 0 with a new version, 0 unreadable, 0 missing on the Workshop",
+        ]
         await store.close()
 
     asyncio.run(scenario())

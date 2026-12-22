@@ -76,10 +76,19 @@ class Poller:
         else:
             await self._workshop_recovered()
             self.unreadable = [i for i in ids if i not in details]
+            updated = 0
             for mod_id in ids:
-                if mod_id in details:
-                    await self._handle_mod(details[mod_id])
+                if mod_id in details and await self._handle_mod(details[mod_id]):
+                    updated += 1
             self.last_success = time.time()
+            # One line per poll, so a quiet log still shows the bot is checking and what it watches.
+            log.info(
+                "Checked %d mod(s): %d with a new version, %d unreadable, %d missing on the Workshop",
+                len(ids),
+                updated,
+                len(self.unreadable),
+                sum(1 for d in details.values() if not d.found),
+            )
         self.heartbeat.parent.mkdir(parents=True, exist_ok=True)
         # The healthcheck reads the current interval, so a long backoff does not look like a hang.
         self.heartbeat.write_text(str(self.interval_minutes))
@@ -124,7 +133,8 @@ class Poller:
             except Exception:
                 log.exception("Could not post Workshop status to guild %s", guild_id)
 
-    async def _handle_mod(self, details: workshop.ModDetails) -> None:
+    async def _handle_mod(self, details: workshop.ModDetails) -> bool:
+        """Notifies the servers watching the mod if needed. True if the mod has a new version."""
         subs = await self.store.subscriptions(details.id)
 
         if not details.found:
@@ -135,9 +145,9 @@ class Poller:
                     await self._send(sub.channel_id, sub.guild_id, content=missing_message(sub.title, details.id))
                 except Exception:
                     log.exception("Could not warn guild %s about missing mod %s", sub.guild_id, details.id)
-                    return
+                    return False
             await self.store.set_missing(details.id, True)
-            return
+            return False
 
         # Reforger mods are versioned: any change of the current version is an update,
         # including a rollback when the author deletes the newest version.
@@ -145,7 +155,7 @@ class Poller:
         if not due:
             if any(s.missing for s in subs):
                 await self.store.set_missing(details.id, False)
-            return
+            return False
 
         log.info(
             "Mod %s (%s) is now at version %s, notifying %d guild(s)", details.id, details.title, details.version, len(due)
@@ -170,6 +180,7 @@ class Poller:
                 sub.guild_id, details.id, details.title, details.version, details.file_size or None
             )
         await self._refresh_dependencies(details, [s.guild_id for s in due])
+        return True
 
     async def _refresh_dependencies(self, details: workshop.ModDetails, guild_ids: list[int]) -> None:
         """A new version can add dependencies; watch them in every server that watches the updated mod."""
